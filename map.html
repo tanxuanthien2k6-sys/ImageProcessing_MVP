@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>UAV WebMap</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body, #map { height: 100%; margin: 0; }
+  #msg { position: fixed; bottom: 12px; left: 12px; z-index: 1000; background: #fff; color: #000;
+         padding: 8px 12px; border: 1px solid #888; font: 14px sans-serif; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="msg">Đang tải bản đồ...</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const msg = document.getElementById('msg');
+const api = f => 'http://127.0.0.1:8000/cog/WebMercatorQuad/tilejson.json?url=data/processed/' + f;
+const get = u => fetch(u)
+  .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + u); return r.json(); })
+  .catch(e => { throw new Error(e.message + ' (' + u + ')'); });
+
+if (typeof L === 'undefined') {
+  msg.textContent = 'Lỗi: không tải được Leaflet. Hãy kiểm tra mạng.';
+} else {
+  const map = L.map('map', { maxZoom: 23 }).setView([0, 0], 2);
+  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxNativeZoom: 19, maxZoom: 23, zIndex: 0,
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  Promise.all([get(api('ortho_cog.tif')), get(api('veg_cog.tif')), get('results/vehicles.geojson')])
+    .then(([o, v, data]) => {
+      const [w, s, e, n] = o.bounds;
+      map.fitBounds([[s, w], [n, e]]);
+      const ortho = L.tileLayer(o.tiles[0], { bounds: [[s, w], [n, e]], maxZoom: 23 }).addTo(map);
+      const veg = L.tileLayer(v.tiles[0], { bounds: [[s, w], [n, e]], maxZoom: 23, zIndex: 2 }).addTo(map);
+      const cars = L.geoJSON(data, {
+        style: { color: 'red', weight: 2, fillOpacity: 0.1 },
+        onEachFeature: (f, layer) => layer.bindPopup('Xe, độ tin cậy: ' + f.properties.confidence)
+      }).addTo(map);
+      L.control.layers(null, {
+        'OpenStreetMap': osm,
+        'Orthophoto': ortho,
+        'Thực vật (ExG)': veg,
+        'Xe phát hiện': cars
+      }, { collapsed: false }).addTo(map);
+      msg.remove();
+    })
+    .catch(err => { msg.textContent = 'Lỗi: ' + err.message; });
+}
+</script>
+</body>
+</html>
